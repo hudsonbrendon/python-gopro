@@ -65,13 +65,21 @@ class GoProHttp:
         session: aiohttp.ClientSession | None = None,
         port: int | None = None,
         ssl: bool | None = None,
+        ssl_context: ssl_mod.SSLContext | None = None,
         timeout: float = DEFAULT_TIMEOUT,
     ) -> None:
+        """``ssl_context`` lets callers build the context off the event loop (loading a CA blocks)."""
         self.host = host
-        self._use_ssl = bool(certificate) if ssl is None else ssl
+        self._use_ssl = bool(certificate or ssl_context) if ssl is None else ssl
         self.port = port or (443 if self._use_ssl else 8080)
         self._auth = aiohttp.BasicAuth(username, password) if username and password else None
-        self._ssl: ssl_mod.SSLContext | bool = build_ssl_context(certificate) if self._use_ssl and certificate else self._use_ssl
+        self._ssl: ssl_mod.SSLContext | bool
+        if ssl_context is not None:
+            self._ssl = ssl_context
+        elif self._use_ssl and certificate:
+            self._ssl = build_ssl_context(certificate)
+        else:
+            self._ssl = self._use_ssl
         self._session = session
         self._own_session = session is None
         self._timeout = aiohttp.ClientTimeout(total=timeout)
@@ -123,14 +131,42 @@ class GoProHttp:
         raw: bool = False,
         timeout: float | None = None,
     ) -> Any:
-        """Perform a request and decode JSON (or return bytes with ``raw=True``)."""
+        """Perform a request and decode JSON (or return bytes with ``raw=True``).
+
+        Every request uses ``Connection: close``: the camera's civetweb drops idle connections
+        after 1 s (``keep_alive_timeout_ms=1000``), so a pooled connection is usually dead and
+        would surface as a bogus disconnect.
+        """
         if any(path.startswith(p) for p in DANGEROUS_PATHS):
             raise GoProCommandError(f"{path} is blocked: it wedges the camera's control channel")
+        for attempt in (1, 2):
+            try:
+                return await self._request_once(path, params, method, json_body, raw, timeout)
+            except aiohttp.ServerDisconnectedError as err:
+                if attempt == 2:
+                    # A fresh connection closed without an answer: COHN does that for bad basic auth.
+                    raise GoProAuthError("server closed the connection (missing or invalid credentials?)") from err
+            except aiohttp.ClientOSError as err:
+                if attempt == 2:
+                    raise GoProConnectionError(f"{self.host}: {err!s}") from err
+            await asyncio.sleep(0.3)
+        raise GoProConnectionError(self.host)  # pragma: no cover
+
+    async def _request_once(
+        self, path: str, params: dict[str, Any] | None, method: str, json_body: Any, raw: bool, timeout: float | None
+    ) -> Any:
         session = await self._get_session()
         to = aiohttp.ClientTimeout(total=timeout) if timeout else self._timeout
         try:
             async with session.request(
-                method, self.url(path), params=params, json=json_body, auth=self._auth, ssl=self._ssl, timeout=to
+                method,
+                self.url(path),
+                params=params,
+                json=json_body,
+                auth=self._auth,
+                ssl=self._ssl,
+                timeout=to,
+                headers={"Connection": "close"},
             ) as resp:
                 body = await resp.read()
                 if resp.status == 401:
@@ -151,10 +187,9 @@ class GoProHttp:
                     return json.loads(body)
                 except ValueError:
                     return body.decode(errors="replace")
-        except aiohttp.ServerDisconnectedError as err:
-            # COHN closes the socket without an answer when basic auth is missing/invalid.
-            raise GoProAuthError("server closed the connection (missing or invalid credentials?)") from err
-        except (aiohttp.ClientConnectorError, aiohttp.ClientOSError, TimeoutError) as err:
+        except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError):
+            raise
+        except (aiohttp.ClientConnectorError, TimeoutError) as err:
             raise GoProConnectionError(f"{self.host}: {err!s}") from err
         except aiohttp.ClientResponseError as err:
             raise GoProCommandError(str(err), err.status) from err

@@ -290,8 +290,19 @@ class GoProBle:
     async def set_setting(self, setting_id: int, value: int, size: int = 1) -> None:
         await self.tlv(UUID_SETTINGS, UUID_SETTINGS_RESP, setting_id, value.to_bytes(size, "big"))
 
-    async def keep_alive(self) -> None:
-        await self.set_setting(KEEP_ALIVE_SETTING, KEEP_ALIVE_VALUE)
+    async def keep_alive(self) -> bool:
+        """Poke the camera so it stays (or wakes) up.
+
+        While it is still booting the camera may answer status 1; the link itself is what wakes it,
+        so that is reported as ``False`` instead of raising.
+        """
+        try:
+            await self.set_setting(KEEP_ALIVE_SETTING, KEEP_ALIVE_VALUE)
+        except GoProBleError as err:
+            if "failed with status" not in str(err):
+                raise
+            return False
+        return True
 
     async def get_statuses(self, *status_ids: int) -> dict[int, bytes]:
         async with self._lock:

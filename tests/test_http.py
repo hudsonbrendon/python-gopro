@@ -103,3 +103,35 @@ async def test_unreachable():
     with pytest.raises(GoProConnectionError):
         await cam.get_info()
     await cam.close()
+
+
+async def test_retries_once_after_disconnect():
+    hits = {"n": 0}
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        hits["n"] += 1
+        if hits["n"] == 1:
+            request.transport.close()  # what a stale keep-alive connection looks like
+            return web.Response()
+        assert request.headers.get("Connection") == "close"
+        return web.json_response(INFO)
+
+    app = web.Application()
+    app.router.add_get("/gopro/camera/info", handler)
+    server = TestServer(app)
+    await server.start_server()
+    cam = GoProHttp("127.0.0.1", port=server.port, ssl=False)
+    try:
+        assert (await cam.get_info()).model_name == "MAX2"
+        assert hits["n"] == 2
+    finally:
+        await cam.close()
+        await server.close()
+
+
+async def test_ssl_context_injection():
+    import ssl
+
+    ctx = ssl.create_default_context()
+    cam = GoProHttp("10.0.0.1", ssl_context=ctx)
+    assert cam.ssl_context is ctx and cam.base_url == "https://10.0.0.1"

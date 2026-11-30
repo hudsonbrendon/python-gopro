@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "python-gopro"
-version = "0.1.0"
+version = "0.1.1"
 description = "Async local client for GoPro cameras (HTTPS over Camera-on-Home-Network + BLE), built from reverse engineering the MAX2 firmware"
 readme = "README.md"
 license = "MIT"
