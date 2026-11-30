@@ -168,6 +168,13 @@ class GoProBle:
         if asm is None:
             return
         msg = asm.feed(bytes(data))
+        _LOGGER.debug(
+            "notify %s %d bytes head=%02x -> %s",
+            uuid[4:8],
+            len(data),
+            data[0] if data else 0,
+            f"message {len(msg)} bytes" if msg else "partial",
+        )
         if msg is None or not msg:
             return
         if msg[0] in _PROTO_FEATURES and len(msg) >= 2:
@@ -411,12 +418,21 @@ class GoProBle:
         if pb_first(r, 1) != 1:
             raise GoProBleError(f"set COHN setting failed: {r}")
 
-    async def cohn_get_certificate(self) -> str:
-        r = await self.proto(UUID_QUERY, FEATURE_QUERY, ACTION_GET_COHN_CERT)
-        return pb_str(r, 2)
+    async def cohn_get_certificate(self, timeout: float = 60, attempts: int = 2) -> str:
+        """~1.3 KB answer: dozens of notifications through a 23-byte MTU proxy, so allow time and retry."""
+        last: Exception | None = None
+        for _ in range(attempts):
+            try:
+                r = await self.proto(UUID_QUERY, FEATURE_QUERY, ACTION_GET_COHN_CERT, timeout=timeout)
+                return pb_str(r, 2)
+            except GoProBleError as err:
+                last = err
+                for asm in self._asm.values():
+                    asm.feed(b"\x00")  # drop any half-assembled message
+        raise GoProBleError(f"COHN certificate not received: {last}")
 
     async def cohn_get_status(self, wait_for_ip: bool = False, timeout: float = 60) -> CohnStatus:
-        r = await self.proto(UUID_QUERY, FEATURE_QUERY, ACTION_GET_COHN_STATUS, [(1, 1)], response_action=0xEF)
+        r = await self.proto(UUID_QUERY, FEATURE_QUERY, ACTION_GET_COHN_STATUS, [(1, 1)], response_action=0xEF, timeout=30)
         deadline = asyncio.get_running_loop().time() + timeout
         while wait_for_ip and not pb_str(r, 5):
             remaining = deadline - asyncio.get_running_loop().time()

@@ -24,7 +24,7 @@ from .models import (
 )
 from .schema import Schema, Setting, SettingOption, StatusField
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 __all__ = [
     "GOPRO_MANUFACTURER_ID",
