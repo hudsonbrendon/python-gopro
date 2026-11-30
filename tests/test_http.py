@@ -36,7 +36,12 @@ async def camera():
             return web.json_response(MEDIA)
         if p == "/gopro/media/last_captured":
             return web.json_response({"folder": "100GOPRO", "file": "GS010010.360"})
-        if p in ("/gopro/camera/setting", "/gopro/camera/shutter/start", "/gp/gpControl/command/system/locate"):
+        if p in (
+            "/gopro/camera/setting",
+            "/gopro/camera/shutter/start",
+            "/gp/gpControl/command/system/locate",
+            "/gopro/media/hilight/moment",
+        ):
             return web.json_response({})
         if p == "/videos/DCIM/100GOPRO/GS010010.360":
             return web.Response(body=b"x" * 100_000)
@@ -70,6 +75,8 @@ async def test_actions_build_expected_urls(camera):
     await cam.set_setting(2, 31)
     await cam.shutter(True)
     await cam.locate(True)
+    await cam.tag_moment()
+    assert "/gopro/media/hilight/moment" in calls
     assert "/gopro/camera/setting?setting=2&option=31" in calls
     assert "/gopro/camera/shutter/start" in calls
     assert "/gp/gpControl/command/system/locate?p=1" in calls

@@ -395,8 +395,11 @@ class GoProHttp:
         await self.legacy("system/sleep")
 
     async def tag_moment(self) -> None:
-        """Add a HiLight to the current recording."""
-        await self.legacy("storage/tag_moment")
+        """Add a HiLight to the current recording (Open GoPro route, legacy fallback)."""
+        try:
+            await self.request("/gopro/media/hilight/moment")
+        except GoProCommandError:
+            await self.legacy("storage/tag_moment")
 
     async def protune_reset(self) -> None:
         await self.legacy("protune/reset")
