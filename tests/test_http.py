@@ -135,3 +135,17 @@ async def test_ssl_context_injection():
     ctx = ssl.create_default_context()
     cam = GoProHttp("10.0.0.1", ssl_context=ctx)
     assert cam.ssl_context is ctx and cam.base_url == "https://10.0.0.1"
+
+
+async def test_firmware_catalog_timeout_is_wrapped(monkeypatch):
+    import pygopro.firmware as fw
+
+    class Boom:
+        def get(self, *a, **k):
+            raise TimeoutError
+
+        async def close(self):
+            return None
+
+    with pytest.raises(GoProConnectionError):
+        await fw.fetch_catalog(Boom())

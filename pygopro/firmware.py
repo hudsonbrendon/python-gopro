@@ -17,11 +17,11 @@ async def fetch_catalog(session: aiohttp.ClientSession | None = None) -> list[Fi
     own = session is None
     session = session or aiohttp.ClientSession()
     try:
-        async with session.get(CATALOG_URL, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+        async with session.get(CATALOG_URL, timeout=aiohttp.ClientTimeout(total=60)) as resp:
             resp.raise_for_status()
             data = await resp.json(content_type=None)
-    except aiohttp.ClientError as err:
-        raise GoProConnectionError(f"firmware catalogue: {err}") from err
+    except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+        raise GoProConnectionError(f"firmware catalogue: {err!r}") from err
     finally:
         if own:
             await session.close()
