@@ -62,8 +62,9 @@ pygopro --creds gopro.json locate on
 
 ## Things learned the hard way
 
-* **Never call `/gopro/camera/control/wired_usb`.** On the MAX2 it hung and left every `/gopro/*` route
-  answering `503 "Unable to establish comminucation with settings controller"`. The power button only
+* **Never call `/gopro/camera/control/wired_usb`.** On the MAX2, sent while the camera was on its "USB connected"
+  screen, it hung and left every `/gopro/*` route answering `503 "Unable to establish comminucation with settings
+  controller"` (the same call over Wi-Fi/COHN answered 200 and changed nothing). The power button only
   suspends the camera, so the state survives until the **battery is removed**. The client refuses that
   path and raises `GoProControllerUnavailableError` for the 503.
 * Over BLE, messages must fit in one write; continuation packets written with response are rejected
